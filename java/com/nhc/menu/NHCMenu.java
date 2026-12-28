@@ -580,7 +580,7 @@ public final class NHCMenu {
     private static void pagePlayer() {
         body.addView(toggleRow("Infinite Money", "Calls the game's own money cheat every 3 s (+$250,000, also refills health and armor)", F_MONEY));
         body.addView(actionRow("Add $250,000 once", F_MONEY, act(A_MONEY)));
-        body.addView(toggleRow("Invincibility", "Blocks CPed::InflictDamage for the player (other damage paths are not covered)", F_GOD));
+        body.addView(toggleRow("Invincibility", "Uses the game's built-in invincibility toggle on the game thread; repeated taps are coalesced", F_GOD));
         body.addView(actionRow("Jetpack: Activate", F_JETPACK, act(A_JETPACK)));
         body.addView(unavailableRow("Jetpack: Deactivate", "NOT IMPLEMENTED - no verified game function removes the jetpack"));
     }

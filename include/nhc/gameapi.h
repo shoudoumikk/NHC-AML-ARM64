@@ -10,6 +10,7 @@ struct GameApi {
     void  (*JetpackCheat)()                        = nullptr;   // CCheat::JetpackCheat()
     void  (*VehicleCheat)(int)                     = nullptr;   // CCheat::VehicleCheat(model id)
     int   (*GiveWeapon)(void*, int, unsigned, bool) = nullptr;  // CPed::GiveWeapon(this, type, ammo, flag)
+    void  (*TogglePlayerInvincibility)()           = nullptr;   // CCheat::TogglePlayerInvincibility()
 };
 
 } // namespace nhc

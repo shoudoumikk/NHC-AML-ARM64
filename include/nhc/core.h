@@ -17,14 +17,13 @@ enum EntryId {
     E_JETPACK,       // CCheat::JetpackCheat()
     E_VEHICLE,       // CCheat::VehicleCheat(int)
     E_GIVEWEAPON,    // CPed::GiveWeapon(...)
-    E_INFLICT,       // CPed::InflictDamage(...)    (damage hook for invincibility)
+    E_INVINC,        // CCheat::TogglePlayerInvincibility()  (built-in cheat toggle)
     E_COUNT
 };
 
 struct Resolution {
     Resolved entry[E_COUNT];
     bool frameHookOk = false;
-    bool damageHookOk = false;
 };
 
 struct Command {
@@ -52,6 +51,5 @@ std::string LastResult();
 std::string DiagnosticsText();
 
 void Tick();                            // game thread, once per frame
-bool BlockDamageFor(void* ped);
 
 } // namespace nhc

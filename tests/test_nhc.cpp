@@ -121,6 +121,15 @@ static void TestResolver() {
     CHECK(ResolveEntry(kDef, "libGame.so", base, len, true).state == EntryState::OutOfRange);
     Env().ini["Offsets_FindPlayerPed|rva"] = "0xFFFFFFFFFFFFFFF0";
     CHECK(ResolveEntry(kDef, "libGame.so", base, len, true).state == EntryState::OutOfRange);
+
+    // The invincibility feature uses the game's built-in toggle export, not a CPed damage hook.
+    Env().Reset();
+    const std::string invincSym = "_ZN6CCheat25TogglePlayerInvincibilityEv";
+    CHECK(std::string(EntryDefOf(E_INVINC).name) == "CCheat_TogglePlayerInvincibility");
+    CHECK(std::string(EntryDefOf(E_INVINC).symbols).find(invincSym) != std::string::npos);
+    Env().symbols[invincSym] = 0x4321;
+    r = ResolveEntry(EntryDefOf(E_INVINC), "libGame.so", Env().libBase, Env().libLength, false);
+    CHECK(r.ok() && r.address == 0x4321 && r.how.find(invincSym) != std::string::npos);
 }
 
 static void TestCompat() {
@@ -191,12 +200,15 @@ static void TestCatalogs() {
 
 // ---- fake game functions used by the feature tests
 static int g_moneyCalls, g_jetCalls, g_vehCalls, g_vehModel, g_giveCalls, g_giveWeapon, g_giveAmmo;
+static int g_invincCalls;
+static bool g_gameInvincible;
 static void* g_ped = nullptr;
 static void* FakeFindPlayerPed(int) { return g_ped; }
 static void FakeMoney() { g_moneyCalls++; }
 static void FakeJet() { g_jetCalls++; }
 static void FakeVehicle(int m) { g_vehCalls++; g_vehModel = m; }
 static int FakeGive(void* ped, int w, unsigned ammo, bool) { (void)ped; g_giveCalls++; g_giveWeapon = w; g_giveAmmo = static_cast<int>(ammo); return 0; }
+static void FakeToggleInvincibility() { g_invincCalls++; g_gameInvincible = !g_gameInvincible; }
 
 static GameApi FakeApi() {
     GameApi a;
@@ -205,6 +217,7 @@ static GameApi FakeApi() {
     a.JetpackCheat = FakeJet;
     a.VehicleCheat = FakeVehicle;
     a.GiveWeapon = FakeGive;
+    a.TogglePlayerInvincibility = FakeToggleInvincibility;
     return a;
 }
 
@@ -212,11 +225,14 @@ static Resolution AllOk() {
     Resolution r;
     for (int i = 0; i < E_COUNT; i++) { r.entry[i].state = EntryState::Ok; r.entry[i].address = 1; }
     r.frameHookOk = true;
-    r.damageHookOk = true;
     return r;
 }
 
-static void ResetCounters() { g_moneyCalls = g_jetCalls = g_vehCalls = g_vehModel = g_giveCalls = g_giveWeapon = g_giveAmmo = 0; }
+static void ResetCounters() {
+    g_moneyCalls = g_jetCalls = g_vehCalls = g_vehModel = g_giveCalls = g_giveWeapon = g_giveAmmo = 0;
+    g_invincCalls = 0;
+    g_gameInvincible = false;
+}
 
 static void TestFeatures() {
     Env().Reset();
@@ -284,15 +300,46 @@ static void TestFeatures() {
     player::TickMoney(api, t0 + std::chrono::seconds(60), msg);
     CHECK(g_moneyCalls == 2);
 
-    // invincibility only blocks damage to the player ped
-    CHECK(!BlockDamageFor(&dummyPed));              // off
+    // Invincibility uses the game's built-in toggle. UI changes only set the requested state;
+    // the game function runs once on Tick(), only when desired and applied states differ.
+    CHECK(!FeatureEnabled(F_GOD) && !g_gameInvincible);
     CHECK(SetFeatureEnabled(F_GOD, true));
-    CHECK(BlockDamageFor(&dummyPed));
-    int other = 0;
-    CHECK(!BlockDamageFor(&other));
-    CHECK(!BlockDamageFor(nullptr));
+    CHECK(FeatureEnabled(F_GOD));
+    CHECK(g_invincCalls == 0 && !g_gameInvincible);  // never call the game from the UI thread
+    Tick();
+    CHECK(g_invincCalls == 1 && g_gameInvincible && player::InvincibleApplied());
+    Tick();
+    CHECK(g_invincCalls == 1 && g_gameInvincible);   // already ON: no second toggle
+    CHECK(SetFeatureEnabled(F_GOD, true));           // idempotent request
+    Tick();
+    CHECK(g_invincCalls == 1 && g_gameInvincible);
     CHECK(SetFeatureEnabled(F_GOD, false));
-    CHECK(!BlockDamageFor(&dummyPed));
+    CHECK(!FeatureEnabled(F_GOD));
+    CHECK(g_invincCalls == 1 && g_gameInvincible);   // OFF is queued, not applied inline
+    Tick();
+    CHECK(g_invincCalls == 2 && !g_gameInvincible && !player::InvincibleApplied());
+    Tick();
+    CHECK(g_invincCalls == 2 && !g_gameInvincible);
+
+    // ON -> OFF -> ON before the next frame collapses to "stay ON".
+    CHECK(SetFeatureEnabled(F_GOD, true));
+    Tick();
+    CHECK(g_invincCalls == 3 && g_gameInvincible);
+    CHECK(SetFeatureEnabled(F_GOD, false));
+    CHECK(SetFeatureEnabled(F_GOD, true));
+    Tick();
+    CHECK(g_invincCalls == 3 && g_gameInvincible && FeatureEnabled(F_GOD));
+
+    // ON -> OFF -> ON -> OFF before the next frame collapses to "stay OFF".
+    CHECK(SetFeatureEnabled(F_GOD, false));
+    Tick();
+    CHECK(g_invincCalls == 4 && !g_gameInvincible);
+    CHECK(SetFeatureEnabled(F_GOD, true));
+    CHECK(SetFeatureEnabled(F_GOD, false));
+    CHECK(SetFeatureEnabled(F_GOD, true));
+    CHECK(SetFeatureEnabled(F_GOD, false));
+    Tick();
+    CHECK(g_invincCalls == 4 && !g_gameInvincible && !FeatureEnabled(F_GOD));
 }
 
 static void TestUnavailable() {
@@ -306,7 +353,10 @@ static void TestUnavailable() {
     r.frameHookOk = false;
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_MONEY) && FeatureReason(F_MONEY).find("Frame hook") != std::string::npos);
-    CHECK(FeatureAvailable(F_GOD));
+    CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("Frame hook") != std::string::npos);
+    CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
+    Tick();
+    CHECK(g_invincCalls == 0 && !g_gameInvincible);
     Command c; c.type = Command::SpawnVehicle; c.a = 411;
     CHECK(!Enqueue(c));
     CHECK(LastResult().find("NOT IMPLEMENTED") != std::string::npos);
@@ -320,6 +370,27 @@ static void TestUnavailable() {
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_WEAPON) && FeatureReason(F_WEAPON).find("GiveWeapon") != std::string::npos);
     CHECK(FeatureAvailable(F_VEHICLE));
+
+    // A missing built-in invincibility export disables only F_GOD and names the right function.
+    r = AllOk();
+    r.entry[E_INVINC].state = EntryState::NoSource;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("TogglePlayerInvincibility") != std::string::npos);
+    CHECK(FeatureAvailable(F_MONEY) && FeatureAvailable(F_VEHICLE));
+    CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
+    Tick();
+    CHECK(g_invincCalls == 0 && !g_gameInvincible);
+
+    // F_GOD relies on the exported cheat itself; it does not need NHC's own FindPlayerPed pointer.
+    r = AllOk();
+    r.entry[E_FPP].state = EntryState::NoSource;
+    r.frameHookOk = false;   // isolate the dependency check from Tick()
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_MONEY));
+    CHECK(FeatureReason(F_GOD).find("Frame hook") != std::string::npos);
+    r.frameHookOk = true;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_MONEY) && FeatureAvailable(F_GOD));
 
     // failed prerequisite (wrong ABI) disables everything
     Env().host.isArm64 = false;
@@ -348,10 +419,10 @@ static void TestStartEndToEnd() {
     AddTableEntry("CCheat_JetpackCheat", 0x400);
     AddTableEntry("CCheat_VehicleCheat", 0x500);
     AddTableEntry("CPed_GiveWeapon", 0x600);
-    AddTableEntry("CPed_InflictDamage", 0x700);
+    AddTableEntry("CCheat_TogglePlayerInvincibility", 0x700);
     Start();
     for (int f = 0; f < F_COUNT; f++) CHECK(FeatureAvailable(static_cast<Feature>(f)));
-    CHECK(Env().hooksInstalled == 2);
+    CHECK(Env().hooksInstalled == 1);   // only CGame::Process is hooked; invincibility calls a cheat function
     CHECK(Env().written.find("READY (not tested in game)") != std::string::npos);
 
     // C) same table but for a different game build -> ignored

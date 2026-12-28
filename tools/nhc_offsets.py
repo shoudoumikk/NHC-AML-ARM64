@@ -26,7 +26,7 @@ ENTRIES = {
     "CCheat_JetpackCheat": ["_ZN6CCheat12JetpackCheatEv"],
     "CCheat_VehicleCheat": ["_ZN6CCheat12VehicleCheatEi", "_ZN6CCheat12VehicleCheatE8eModelID"],
     "CPed_GiveWeapon": ["_ZN4CPed10GiveWeaponE11eWeaponTypejb"],
-    "CPed_InflictDamage": ["_ZN4CPed13InflictDamageEP7CEntity11eWeaponTypef14ePedPieceTypesh"],
+    "CCheat_TogglePlayerInvincibility": ["_ZN6CCheat25TogglePlayerInvincibilityEv"],
 }
 
 PT_LOAD = 1

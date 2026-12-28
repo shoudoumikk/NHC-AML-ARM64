@@ -21,10 +21,12 @@ void SetMoneyLoop(bool on);
 bool MoneyLoop();
 void SetInvincible(bool on);
 bool Invincible();
+bool InvincibleApplied();
+void ResetInvincibleState();
+bool SyncInvincibility(const GameApi& api, std::string& msg);
 bool AddMoneyNow(const GameApi& api, std::string& msg);
 bool JetpackNow(const GameApi& api, std::string& msg);
 void TickMoney(const GameApi& api, std::chrono::steady_clock::time_point now, std::string& msg);
-bool ShouldBlockDamage(const GameApi& api, void* ped);
 constexpr int kMoneyIntervalSeconds = 3;
 } // namespace player
 
