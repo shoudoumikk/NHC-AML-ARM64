@@ -6,7 +6,7 @@
 namespace nhc {
 
 constexpr int kMinAndroidApi = 26;   // InMemoryDexClassLoader (menu UI) needs API 26+
-constexpr const char* kGamePackage = "com.rockstargames.gtasa";
+constexpr const char* kGamePackage = "com.samp.game";
 
 enum class BuildStatus { NoTable, TableMatches, TableMismatch };
 

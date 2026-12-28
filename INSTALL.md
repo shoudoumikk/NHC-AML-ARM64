@@ -34,7 +34,7 @@ Syarat: game harus sudah dijalankan lewat **AML 1.4.0** (NHC tidak membawa AML d
 Salin `libNHC.so` ke folder mod AML:
 
 ```
-/sdcard/Android/data/com.rockstargames.gtasa/mods/
+/sdcard/Android/data/com.samp.game/mods/
 ```
 
 Folder alternatif yang disebut dokumentasi AML: `/sdcard/AMLMods/<game>/`. Belum diverifikasi untuk build ini.

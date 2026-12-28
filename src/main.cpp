@@ -17,7 +17,7 @@
 
 // The config file is nhc.ini in AML's config directory; it holds [Settings], [Build] and [Offsets_*].
 MYMODCFGNAME(net.nhc.napoleonhororsscenter, NHC, 1.0.0, NHC, nhc)
-NEEDGAME(com.rockstargames.gtasa)
+NEEDGAME(com.samp.game)
 
 BEGIN_DEPLIST()
     ADD_DEPENDENCY_VER(net.rusjj.aml, 1.4.0)

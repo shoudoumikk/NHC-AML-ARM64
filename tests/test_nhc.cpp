@@ -169,7 +169,7 @@ static void TestCompat() {
     CHECK(!c.canRun() && !c.uiPossible());
 
     Env().Reset();
-    Env().host.gamePackage = "com.example.other";
+    Env().host.gamePackage = "com.rockstargames.gtasa";
     CHECK(!RunCompatCheck().canRun());
 
     Env().Reset();

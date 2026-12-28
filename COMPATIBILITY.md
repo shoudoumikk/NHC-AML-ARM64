@@ -21,7 +21,7 @@ GTA SA 2.11.311 **tidak** didukung resmi oleh ekosistem AML saat ini. NHC menang
 | ABI arm64 | `compat.cpp` |
 | Header AML >= 1.4.0 (error saat compile bila lebih lama) dan dependensi `net.rusjj.aml 1.4.0` | `main.cpp` |
 | Android API >= 26 | `compat.cpp` |
-| Paket `com.rockstargames.gtasa` | `compat.cpp` + `NEEDGAME` |
+| Paket `com.samp.game` | `compat.cpp` + `NEEDGAME` |
 | Library game termuat (`libGame.so`, lalu `libGTASA.so`) | `compat.cpp` |
 | Tabel offset cocok dengan build (`[Build] version_name`, opsional `version_code`, `apk_md5`) | `compat.cpp` |
 | Tiap entri tabel: `rva` dalam library, `sig` 8-32 byte **wajib**, byte di memori sama | `resolver.cpp` |

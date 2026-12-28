@@ -21,7 +21,7 @@ void FakeEnv::Reset() {
     ini.clear();
     symbols.clear();
     host = nhc::plat::HostInfo();
-    host.gamePackage = "com.rockstargames.gtasa";
+    host.gamePackage = "com.samp.game";
     host.versionName = "2.11.311";
     host.versionCode = 311;
     host.androidApi = 35;
