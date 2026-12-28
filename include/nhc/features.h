@@ -38,6 +38,11 @@ bool SpawnNow(const GameApi& api, int model, std::string& msg);
 }
 
 namespace weapons {
+void SetInfiniteAmmo(bool on);
+bool InfiniteAmmo();
+bool InfiniteAmmoApplied();
+void ResetInfiniteAmmoState();
+void SyncInfiniteAmmo(const GameApi& api, std::string& msg);
 bool GiveNow(const GameApi& api, int weapon, int ammo, std::string& msg);
 }
 

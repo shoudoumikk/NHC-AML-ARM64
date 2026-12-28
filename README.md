@@ -7,7 +7,7 @@ Dibuild sepenuhnya di GitHub Actions, jadi kamu hanya butuh HP (ZArchiver + Term
 
 | Hal | Status |
 |---|---|
-| Logika inti (resolver, cek kompatibilitas, antrean fitur, katalog) | Ditulis dan **dites unit di PC** (668 pengecekan, termasuk uji mutasi) |
+| Logika inti (resolver, cek kompatibilitas, antrean fitur, katalog) | Ditulis dan **dites unit di PC** (707 pengecekan, termasuk uji mutasi) |
 | Kode C++ Android (`platform.cpp`, `main.cpp`, `menu.cpp`) | Hanya **dicek sintaks** terhadap stub API AML/JNI. **Belum di-build NDK** |
 | Menu Java | Lolos kompilasi tipe terhadap stub Android, tanpa lambda (build CI pertama gagal karena lambda, sudah diperbaiki). **Belum dibuktikan jadi DEX di CI, belum dijalankan** |
 | Build `libNHC.so` | **Belum dijalankan.** Dikerjakan workflow `build.yml` di GitHub |
@@ -23,7 +23,7 @@ Cara mendapatkannya dari HP ada di `INSTALL.md` (bagian "Mengisi tabel offset").
 
 1. `OnModLoad` menjalankan pemeriksaan kompatibilitas: ABI, header AML 1.4.0, Android API 26+, paket game, versi game, library game (`libGame.so` atau `libGTASA.so`).
 2. Tiap fungsi game dicari lewat tabel `nhc.ini` (wajib `rva` + `sig`) atau simbol yang diekspor. Byte di memori dibaca aman (tanpa risiko crash) dan harus sama dengan `sig`.
-3. Hook hanya dipasang pada fungsi yang lolos verifikasi: `CGame::Process` (agar aksi berjalan di game thread) dan `CVehicle::InflictDamage` (Vehicle Invincibility). Invincibility pemain memanggil cheat bawaan `CCheat::TogglePlayerInvincibility()` dari game thread hanya saat state yang diminta berbeda dari state yang sudah diterapkan; panggilan berulang digabung supaya toggle tidak terbalik. Vehicle Invincibility membatalkan damage hanya untuk kendaraan yang sedang ditumpangi pemain, yang dicari lewat `FindPlayerVehicle(-1, false)`.
+3. Hook hanya dipasang pada fungsi yang lolos verifikasi: `CGame::Process` (agar aksi berjalan di game thread) dan `CVehicle::InflictDamage` (Vehicle Invincibility). Invincibility pemain memanggil cheat bawaan `CCheat::TogglePlayerInvincibility()` dari game thread hanya saat state yang diminta berbeda dari state yang sudah diterapkan; panggilan berulang digabung supaya toggle tidak terbalik. Vehicle Invincibility membatalkan damage hanya untuk kendaraan yang sedang ditumpangi pemain, yang dicari lewat `FindPlayerVehicle(-1, false)`. Infinite Ammo menyalakan flag cheat bawaan `CCheat::m_aCheatsActive[AMMO_CHEAT]` (indeks 80) dari game thread, menjaganya tetap aktif tiap frame, dan saat OFF hanya menghapus flag yang diaktifkan oleh NHC.
 4. Menu Java ditanam sebagai DEX di dalam `libNHC.so`, dimuat dengan `InMemoryDexClassLoader`, dan dibuka dengan swipe turun dari tepi atas atau tombol "N" yang bisa digeser.
 5. `NHC_diagnostics.txt` ditulis ke folder data game: laporan lengkap apa yang ditemukan dan kenapa suatu fitur mati.
 

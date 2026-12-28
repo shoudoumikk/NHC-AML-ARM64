@@ -19,6 +19,7 @@ struct GameApi {
     int   (*GiveWeapon)(void*, int, unsigned, bool) = nullptr;  // CPed::GiveWeapon(this, type, ammo, flag)
     void  (*TogglePlayerInvincibility)()           = nullptr;   // CCheat::TogglePlayerInvincibility()
     void* (*FindPlayerVehicle)(int, bool)           = nullptr;  // CVehicle* FindPlayerVehicle(playerIndex, includeRemote)
+    unsigned char* CheatAmmoActive                   = nullptr;  // &CCheat::m_aCheatsActive[AMMO_CHEAT]
 };
 
 } // namespace nhc

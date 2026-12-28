@@ -28,7 +28,8 @@ jstring JNICALL N_About(JNIEnv* env, jclass) {
     s += Compat().Summary();
     s += "\nFeature status:\n";
     static const char* const names[F_COUNT] = {
-        "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility"
+        "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility",
+        "Infinite Ammo"
     };
     for (int f = 0; f < F_COUNT; f++) {
         s += std::string("- ") + names[f] + ": ";

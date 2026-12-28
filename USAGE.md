@@ -15,7 +15,7 @@ Strip swipe mengambil sentuhan di 18 dp teratas layar. Bila itu mengganggu game,
 NHC MOD MENU
 ├── PLAYER    Infinite Money, Add $250,000 once, Invincibility, Jetpack (Activate; Deactivate = NOT IMPLEMENTED)
 ├── VEHICLES  Vehicle Spawn (kendaraan terpilih), Vehicle Invincibility, Vehicle List (daftar pilih)
-├── WEAPONS   Weapon Selector (daftar), Ammo -/+, Give
+├── WEAPONS   Weapon Selector (daftar), Ammo -/+, Give, Infinite Ammo
 └── SETTINGS  Menu Visibility, UI Scale 60-160%, Theme (3 warna merah), About NHC
 ```
 

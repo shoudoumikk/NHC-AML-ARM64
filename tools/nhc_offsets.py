@@ -3,7 +3,7 @@
 
 Works on the game's native library (lib/arm64-v8a/libGame.so, extracted from the APK with ZArchiver).
 
-  nhc_offsets.py exports libGame.so [--grep Cheat]     list exported functions (rva + name)
+  nhc_offsets.py exports libGame.so [--grep Cheat]     list exported functions/data (rva + name)
   nhc_offsets.py sig     libGame.so 0x1A2B3C [-n 16]   print the first bytes at an rva
   nhc_offsets.py generate libGame.so --version-name 2.11.311 [--version-code N]
                           [--manual NAME=0xRVA ...] [--symbol NAME=mangled ...]
@@ -29,10 +29,12 @@ ENTRIES = {
     "CCheat_TogglePlayerInvincibility": ["_ZN6CCheat25TogglePlayerInvincibilityEv"],
     "FindPlayerVehicle": ["_Z17FindPlayerVehicleib"],
     "CVehicle_InflictDamage": ["_ZN8CVehicle13InflictDamageEP7CEntity11eWeaponTypef7CVector"],
+    "CCheat_CheatsActive": ["_ZN6CCheat15m_aCheatsActiveE"],
 }
 
 PT_LOAD = 1
 SHT_DYNSYM = 11
+STT_OBJECT = 1
 STT_FUNC = 2
 
 
@@ -73,7 +75,7 @@ class Elf:
         return self.data[off:off + n]
 
     def dynamic_functions(self):
-        """name -> (rva, size) for defined, exported functions."""
+        """name -> (rva, size) for defined, exported functions and data objects."""
         out = {}
         dynsym = [s for s in self.sections if s[1] == SHT_DYNSYM]
         if not dynsym:
@@ -85,7 +87,7 @@ class Elf:
         for i in range(count):
             st_name, st_info, _other, st_shndx, st_value, st_size = struct.unpack_from(
                 "<IBBHQQ", self.data, sh[4] + i * 24)
-            if st_shndx == 0 or (st_info & 0xF) != STT_FUNC or st_name == 0:
+            if st_shndx == 0 or (st_info & 0xF) not in (STT_FUNC, STT_OBJECT) or st_name == 0:
                 continue
             start = strtab[4] + st_name
             end = self.data.index(b"\0", start)
@@ -106,7 +108,7 @@ def cmd_exports(args):
             continue
         print("0x%08x %6d %s" % (rva, size, name))
         shown += 1
-    print("-- %d of %d exported functions shown (machine: %s)" % (shown, len(funcs), elf.machine_name()), file=sys.stderr)
+    print("-- %d of %d exported functions/data shown (machine: %s)" % (shown, len(funcs), elf.machine_name()), file=sys.stderr)
     return 0
 
 
@@ -168,6 +170,11 @@ def cmd_generate(args):
             continue
         raw = elf.read_at_rva(rva, 16)
         if raw is None:
+            if how.startswith("exported "):
+                # e.g. m_aCheatsActive lives in .bss. NHC resolves it by symbol at runtime, so no
+                # rva+sig table entry can or needs to be emitted from file contents.
+                found.append("%s (%s, no table entry needed)" % (name, how))
+                continue
             print("warning: %s rva 0x%x is outside the file, skipped" % (name, rva), file=sys.stderr)
             missing.append(name)
             continue

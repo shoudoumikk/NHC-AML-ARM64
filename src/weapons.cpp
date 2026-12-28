@@ -1,5 +1,7 @@
 #include "nhc/features.h"
 
+#include <atomic>
+
 namespace nhc {
 
 // eWeaponType ids of GTA SA (1-46).
@@ -22,6 +24,37 @@ const std::vector<CatalogItem>& WeaponCatalog() {
 }
 
 namespace weapons {
+namespace {
+std::atomic<bool> g_infiniteAmmo{false};          // menu's requested state
+std::atomic<bool> g_infiniteAmmoApplied{false};   // whether this plugin turned the native flag on
+}
+
+void SetInfiniteAmmo(bool on) { g_infiniteAmmo = on; }
+bool InfiniteAmmo() { return g_infiniteAmmo; }
+bool InfiniteAmmoApplied() { return g_infiniteAmmoApplied; }
+void ResetInfiniteAmmoState() {
+    g_infiniteAmmo = false;
+    g_infiniteAmmoApplied = false;
+}
+
+void SyncInfiniteAmmo(const GameApi& api, std::string& msg) {
+    if (!api.CheatAmmoActive) return;
+    if (g_infiniteAmmo.load()) {
+        // CWeapon::Fire and CWeapon::FireFromCar both skip ammo decrement while AMMO_CHEAT is active.
+        // Re-assert every frame: ResetCheats() or another script may clear the game's array.
+        if (*api.CheatAmmoActive == 0) {
+            *api.CheatAmmoActive = 1;
+            msg = "Infinite Ammo ON (native FULLCLIP ammo flag set)";
+        }
+        g_infiniteAmmoApplied = true;
+    } else if (g_infiniteAmmoApplied.load()) {
+        // Only clear a flag that this plugin enabled. A FULLCLIP flag already active before the
+        // menu touched it remains owned by the game/player when the NHC toggle is OFF.
+        if (*api.CheatAmmoActive != 0) *api.CheatAmmoActive = 0;
+        g_infiniteAmmoApplied = false;
+        msg = "Infinite Ammo OFF (native FULLCLIP ammo flag cleared)";
+    }
+}
 
 bool GiveNow(const GameApi& api, int weapon, int ammo, std::string& msg) {
     bool known = false;

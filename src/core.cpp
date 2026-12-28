@@ -23,10 +23,12 @@ const EntryDef kEntries[E_COUNT] = {
     {"CCheat_TogglePlayerInvincibility", "CCheat::TogglePlayerInvincibility()", "_ZN6CCheat25TogglePlayerInvincibilityEv"},
     {"FindPlayerVehicle", "FindPlayerVehicle(int, bool)", "_Z17FindPlayerVehicleib"},
     {"CVehicle_InflictDamage", "CVehicle::InflictDamage(...)", "_ZN8CVehicle13InflictDamageEP7CEntity11eWeaponTypef7CVector"},
+    {"CCheat_CheatsActive", "CCheat::m_aCheatsActive", "_ZN6CCheat15m_aCheatsActiveE"},
 };
 
 const char* const kFeatureNames[F_COUNT] = {
-    "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility"
+    "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility",
+    "Infinite Ammo"
 };
 
 std::mutex g_mutex;
@@ -34,12 +36,13 @@ std::deque<Command> g_queue;
 CompatReport g_compat;
 Resolution g_res;
 GameApi g_api;
-bool g_available[F_COUNT] = {false, false, false, false, false, false};
+bool g_available[F_COUNT] = {false, false, false, false, false, false, false};
 std::string g_reason[F_COUNT];
 std::string g_last = "Ready.";
 
 void (*g_origProcess)() = nullptr;
 void (*g_origVehicleInflict)(void*, void*, int, float, GameVector) = nullptr;
+constexpr int kAmmoCheatIndex = 80;   // CCheat::AMMO_CHEAT in the 111-entry eCheat enum
 
 void HookProcess() {
     if (g_origProcess) g_origProcess();
@@ -102,6 +105,7 @@ void ApplyResolution(const CompatReport& c, const Resolution& res, const GameApi
     g_queue.clear();
     player::ResetInvincibleState();
     vehicles::SetInvincible(false);
+    weapons::ResetInfiniteAmmoState();
 
     std::string r[F_COUNT];
     r[F_MONEY]       = Evaluate(c, res, {E_FPP, E_PROCESS, E_MONEY}, true, false);
@@ -110,6 +114,7 @@ void ApplyResolution(const CompatReport& c, const Resolution& res, const GameApi
     r[F_VEHICLE]     = Evaluate(c, res, {E_FPP, E_PROCESS, E_VEHICLE}, true, false);
     r[F_WEAPON]      = Evaluate(c, res, {E_FPP, E_PROCESS, E_GIVEWEAPON}, true, false);
     r[F_VEHICLE_GOD] = Evaluate(c, res, {E_PLAYER_VEHICLE, E_VEHICLE_INFLICT}, false, true);
+    r[F_INFINITE_AMMO] = Evaluate(c, res, {E_PROCESS, E_CHEAT_FLAGS}, true, false);
     for (int f = 0; f < F_COUNT; f++) {
         g_available[f] = r[f].empty();
         g_reason[f] = r[f];
@@ -141,6 +146,9 @@ void Start() {
             api.TogglePlayerInvincibility = reinterpret_cast<void (*)()>(res.entry[E_INVINC].address);
         if (res.entry[E_PLAYER_VEHICLE].ok())
             api.FindPlayerVehicle = reinterpret_cast<void* (*)(int, bool)>(res.entry[E_PLAYER_VEHICLE].address);
+        if (res.entry[E_CHEAT_FLAGS].ok())
+            api.CheatAmmoActive = reinterpret_cast<unsigned char*>(
+                res.entry[E_CHEAT_FLAGS].address + kAmmoCheatIndex);
 
         if (res.entry[E_PROCESS].ok())
             res.frameHookOk = plat::InstallHook(res.entry[E_PROCESS].address,
@@ -187,20 +195,24 @@ bool FeatureEnabled(Feature f) {
     if (f == F_MONEY) return player::MoneyLoop();
     if (f == F_GOD) return player::Invincible();
     if (f == F_VEHICLE_GOD) return vehicles::Invincible();
+    if (f == F_INFINITE_AMMO) return weapons::InfiniteAmmo();
     return false;
 }
 
 bool SetFeatureEnabled(Feature f, bool on) {
-    if (f != F_MONEY && f != F_GOD && f != F_VEHICLE_GOD) return false;
+    if (f != F_MONEY && f != F_GOD && f != F_VEHICLE_GOD && f != F_INFINITE_AMMO) return false;
     if (on && !FeatureAvailable(f)) {
         SetLast(std::string("NOT IMPLEMENTED: ") + FeatureReason(f));
         return false;
     }
     if (f == F_MONEY) player::SetMoneyLoop(on);
     else if (f == F_GOD) player::SetInvincible(on);
-    else vehicles::SetInvincible(on);
+    else if (f == F_VEHICLE_GOD) vehicles::SetInvincible(on);
+    else weapons::SetInfiniteAmmo(on);
     if (f == F_GOD)
         SetLast(std::string("Invincibility ") + (on ? "ON" : "OFF") + " queued for game thread");
+    else if (f == F_INFINITE_AMMO)
+        SetLast(std::string("Infinite Ammo ") + (on ? "ON" : "OFF") + " queued for game thread");
     else
         SetLast(std::string(kFeatureNames[f]) + (on ? " ON" : " OFF"));
     return true;
@@ -257,6 +269,11 @@ void Tick() {
         player::SyncInvincibility(api, msg);
         if (!msg.empty()) SetLast(msg);
     }
+    if (api.CheatAmmoActive) {
+        std::string msg;
+        weapons::SyncInfiniteAmmo(api, msg);
+        if (!msg.empty()) SetLast(msg);
+    }
 }
 
 std::string DiagnosticsText() {
@@ -292,6 +309,9 @@ std::string DiagnosticsText() {
          (player::Invincible() ? "ON" : "OFF") + ", applied " +
          (player::InvincibleApplied() ? "ON" : "OFF") + "\n";
     s += std::string("Vehicle invincibility: ") + (vehicles::Invincible() ? "ON" : "OFF") + "\n";
+    s += std::string("Infinite ammo native FULLCLIP flag: requested ") +
+         (weapons::InfiniteAmmo() ? "ON" : "OFF") + ", owned/applied " +
+         (weapons::InfiniteAmmoApplied() ? "ON" : "OFF") + "\n";
     s += "\nFeatures:\n";
     for (int f = 0; f < F_COUNT; f++) {
         s += std::string("- ") + kFeatureNames[f] + ": " + (avail[f] ? "READY (not tested in game)" : "NOT IMPLEMENTED - " + reason[f]) + "\n";

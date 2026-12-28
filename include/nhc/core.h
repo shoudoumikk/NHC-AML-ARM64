@@ -9,7 +9,8 @@ namespace nhc {
 
 // Must stay in sync with the ids used by java/com/nhc/menu/NHCMenu.java
 enum Feature {
-    F_MONEY = 0, F_GOD = 1, F_JETPACK = 2, F_VEHICLE = 3, F_WEAPON = 4, F_VEHICLE_GOD = 5, F_COUNT = 6
+    F_MONEY = 0, F_GOD = 1, F_JETPACK = 2, F_VEHICLE = 3, F_WEAPON = 4, F_VEHICLE_GOD = 5,
+    F_INFINITE_AMMO = 6, F_COUNT = 7
 };
 
 enum EntryId {
@@ -22,6 +23,7 @@ enum EntryId {
     E_INVINC,        // CCheat::TogglePlayerInvincibility()  (built-in cheat toggle)
     E_PLAYER_VEHICLE,// FindPlayerVehicle(int, bool)
     E_VEHICLE_INFLICT, // CVehicle::InflictDamage(...)       (vehicle damage hook)
+    E_CHEAT_FLAGS,   // CCheat::m_aCheatsActive[]            (native cheat state)
     E_COUNT
 };
 

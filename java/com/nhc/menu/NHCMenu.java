@@ -28,6 +28,7 @@ public final class NHCMenu {
     static final int F_VEHICLE = 3;
     static final int F_WEAPON = 4;
     static final int F_VEHICLE_GOD = 5;
+    static final int F_INFINITE_AMMO = 6;
 
     // Implemented in C++ (src/menu.cpp), registered with RegisterNatives
     static native String nAbout();
@@ -574,7 +575,7 @@ public final class NHCMenu {
     private static void pageMain() {
         body.addView(row("PLAYER", "Infinite Money, Invincibility, Jetpack", true, act(A_GO, "player")));
         body.addView(row("VEHICLES", "Vehicle Spawn, Vehicle List", true, act(A_GO, "vehicles")));
-        body.addView(row("WEAPONS", "Weapon Selector", true, act(A_GO, "weapons")));
+        body.addView(row("WEAPONS", "Weapon Selector, Infinite Ammo", true, act(A_GO, "weapons")));
         body.addView(row("SETTINGS", "Menu Visibility, UI Scale, Theme, About NHC", true, act(A_GO, "settings")));
     }
 
@@ -616,6 +617,7 @@ public final class NHCMenu {
         body.addView(card);
 
         body.addView(actionRow("Give " + name + " (" + ammo + ")", F_WEAPON, act(A_GIVE)));
+        body.addView(toggleRow("Infinite Ammo", "Keeps the game's native FULLCLIP ammo flag enabled from the game thread", F_INFINITE_AMMO));
     }
 
     private static int stepAmmo(int dir) {

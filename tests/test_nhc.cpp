@@ -143,6 +143,15 @@ static void TestResolver() {
     CHECK(r.ok() && r.address == 0x4322 && r.how.find(playerVehicleSym) != std::string::npos);
     r = ResolveEntry(EntryDefOf(E_VEHICLE_INFLICT), "libGame.so", Env().libBase, Env().libLength, false);
     CHECK(r.ok() && r.address == 0x4323 && r.how.find(vehicleDamageSym) != std::string::npos);
+
+    // Infinite Ammo uses the exported native cheat-state array (not a per-shot Hook).
+    Env().Reset();
+    const std::string cheatFlagsSym = "_ZN6CCheat15m_aCheatsActiveE";
+    CHECK(std::string(EntryDefOf(E_CHEAT_FLAGS).name) == "CCheat_CheatsActive");
+    CHECK(std::string(EntryDefOf(E_CHEAT_FLAGS).symbols) == cheatFlagsSym);
+    Env().symbols[cheatFlagsSym] = 0x4324;
+    r = ResolveEntry(EntryDefOf(E_CHEAT_FLAGS), "libGame.so", Env().libBase, Env().libLength, false);
+    CHECK(r.ok() && r.address == 0x4324 && r.how.find(cheatFlagsSym) != std::string::npos);
 }
 
 static void TestCompat() {
@@ -219,6 +228,7 @@ static void* g_ped = nullptr;
 static void* g_playerVehicle = nullptr;
 static int g_findVehicleCalls, g_findVehicleIndex;
 static bool g_findVehicleIncludeRemote;
+static unsigned char g_gameAmmoCheat;
 static void* FakeFindPlayerPed(int) { return g_ped; }
 static void FakeMoney() { g_moneyCalls++; }
 static void FakeJet() { g_jetCalls++; }
@@ -241,6 +251,7 @@ static GameApi FakeApi() {
     a.GiveWeapon = FakeGive;
     a.TogglePlayerInvincibility = FakeToggleInvincibility;
     a.FindPlayerVehicle = FakeFindPlayerVehicle;
+    a.CheatAmmoActive = &g_gameAmmoCheat;
     return a;
 }
 
@@ -259,6 +270,7 @@ static void ResetCounters() {
     g_playerVehicle = nullptr;
     g_findVehicleCalls = g_findVehicleIndex = 0;
     g_findVehicleIncludeRemote = true;
+    g_gameAmmoCheat = 0;
 }
 
 static void TestFeatures() {
@@ -389,6 +401,45 @@ static void TestFeatures() {
     CHECK(SetFeatureEnabled(F_VEHICLE_GOD, false));
     CHECK(!FeatureEnabled(F_VEHICLE_GOD));
     CHECK(!vehicles::ShouldBlockDamage(FakeApi(), &playerCar));
+
+    // Infinite Ammo owns the native FULLCLIP/AMMO_CHEAT flag and only touches it on the game thread.
+    CHECK(!FeatureEnabled(F_INFINITE_AMMO) && g_gameAmmoCheat == 0);
+    g_gameAmmoCheat = 1;   // player enabled FULLCLIP outside NHC before touching this toggle
+    Tick();
+    CHECK(g_gameAmmoCheat == 1 && !weapons::InfiniteAmmoApplied());   // OFF does not steal external state
+    g_gameAmmoCheat = 0;
+    CHECK(SetFeatureEnabled(F_INFINITE_AMMO, true));
+    CHECK(FeatureEnabled(F_INFINITE_AMMO));
+    CHECK(g_gameAmmoCheat == 0);   // never poke game memory from the UI thread
+    Tick();
+    CHECK(g_gameAmmoCheat == 1 && weapons::InfiniteAmmoApplied());
+    Tick();
+    CHECK(g_gameAmmoCheat == 1 && weapons::InfiniteAmmoApplied());
+    g_gameAmmoCheat = 0;   // ResetCheats()/a script cleared the native flag while NHC still wants it
+    Tick();
+    CHECK(g_gameAmmoCheat == 1 && weapons::InfiniteAmmoApplied());
+    CHECK(SetFeatureEnabled(F_INFINITE_AMMO, true));   // idempotent request
+    Tick();
+    CHECK(g_gameAmmoCheat == 1);
+    CHECK(SetFeatureEnabled(F_INFINITE_AMMO, false));
+    CHECK(!FeatureEnabled(F_INFINITE_AMMO));
+    CHECK(g_gameAmmoCheat == 1 && weapons::InfiniteAmmoApplied());   // still pending until Tick()
+    Tick();
+    CHECK(g_gameAmmoCheat == 0 && !weapons::InfiniteAmmoApplied());
+    Tick();
+    CHECK(g_gameAmmoCheat == 0);
+
+    // ON then OFF before a frame never touches the native flag.
+    CHECK(SetFeatureEnabled(F_INFINITE_AMMO, true));
+    CHECK(SetFeatureEnabled(F_INFINITE_AMMO, false));
+    Tick();
+    CHECK(g_gameAmmoCheat == 0 && !weapons::InfiniteAmmoApplied());
+
+    // With NHC OFF, a FULLCLIP flag enabled by the player stays untouched.
+    g_gameAmmoCheat = 1;
+    Tick();
+    CHECK(g_gameAmmoCheat == 1 && !weapons::InfiniteAmmoApplied());
+    g_gameAmmoCheat = 0;
 }
 
 static void TestUnavailable() {
@@ -404,7 +455,9 @@ static void TestUnavailable() {
     CHECK(!FeatureAvailable(F_MONEY) && FeatureReason(F_MONEY).find("Frame hook") != std::string::npos);
     CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("Frame hook") != std::string::npos);
     CHECK(FeatureAvailable(F_VEHICLE_GOD));   // it uses its own damage Hook, not the frame Hook
+    CHECK(!FeatureAvailable(F_INFINITE_AMMO) && FeatureReason(F_INFINITE_AMMO).find("Frame hook") != std::string::npos);
     CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
+    CHECK(!SetFeatureEnabled(F_INFINITE_AMMO, true) && !FeatureEnabled(F_INFINITE_AMMO));
     Tick();
     CHECK(g_invincCalls == 0 && !g_gameInvincible);
     Command c; c.type = Command::SpawnVehicle; c.a = 411;
@@ -421,6 +474,7 @@ static void TestUnavailable() {
     CHECK(!FeatureAvailable(F_WEAPON) && FeatureReason(F_WEAPON).find("GiveWeapon") != std::string::npos);
     CHECK(FeatureAvailable(F_VEHICLE));
     CHECK(FeatureAvailable(F_VEHICLE_GOD));
+    CHECK(FeatureAvailable(F_INFINITE_AMMO));
 
     // A missing built-in invincibility export disables only F_GOD and names the right function.
     r = AllOk();
@@ -429,6 +483,7 @@ static void TestUnavailable() {
     CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("TogglePlayerInvincibility") != std::string::npos);
     CHECK(FeatureAvailable(F_MONEY) && FeatureAvailable(F_VEHICLE));
     CHECK(FeatureAvailable(F_VEHICLE_GOD));
+    CHECK(FeatureAvailable(F_INFINITE_AMMO));
     CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
     Tick();
     CHECK(g_invincCalls == 0 && !g_gameInvincible);
@@ -444,6 +499,7 @@ static void TestUnavailable() {
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_MONEY) && FeatureAvailable(F_GOD));
     CHECK(FeatureAvailable(F_VEHICLE_GOD));
+    CHECK(FeatureAvailable(F_INFINITE_AMMO));
 
     // Each dependency of vehicle invincibility is reported separately.
     r = AllOk();
@@ -465,6 +521,16 @@ static void TestUnavailable() {
     CHECK(!FeatureAvailable(F_VEHICLE_GOD) && FeatureReason(F_VEHICLE_GOD).find("Vehicle damage hook") != std::string::npos);
     CHECK(FeatureAvailable(F_GOD) && FeatureAvailable(F_VEHICLE));
     CHECK(!SetFeatureEnabled(F_VEHICLE_GOD, true) && !FeatureEnabled(F_VEHICLE_GOD));
+
+    // Infinite Ammo needs the native cheat-state export and the frame Hook; it does not need GiveWeapon.
+    r = AllOk();
+    r.entry[E_CHEAT_FLAGS].state = EntryState::NoSource;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_INFINITE_AMMO) && FeatureReason(F_INFINITE_AMMO).find("m_aCheatsActive") != std::string::npos);
+    CHECK(FeatureAvailable(F_GOD) && FeatureAvailable(F_VEHICLE) && FeatureAvailable(F_WEAPON));
+    CHECK(!SetFeatureEnabled(F_INFINITE_AMMO, true) && !FeatureEnabled(F_INFINITE_AMMO));
+    Tick();
+    CHECK(g_gameAmmoCheat == 0);
 
     // failed prerequisite (wrong ABI) disables everything
     Env().host.isArm64 = false;
@@ -496,11 +562,13 @@ static void TestStartEndToEnd() {
     AddTableEntry("CCheat_TogglePlayerInvincibility", 0x700);
     AddTableEntry("FindPlayerVehicle", 0x800);
     AddTableEntry("CVehicle_InflictDamage", 0x900);
+    AddTableEntry("CCheat_CheatsActive", 0xA00);
     Start();
     for (int f = 0; f < F_COUNT; f++) CHECK(FeatureAvailable(static_cast<Feature>(f)));
     CHECK(Env().hooksInstalled == 2);   // CGame::Process (game thread) + CVehicle::InflictDamage (vehicle god)
     CHECK(Env().written.find("READY (not tested in game)") != std::string::npos);
     CHECK(Env().written.find("Vehicle damage hook installed: yes") != std::string::npos);
+    CHECK(Env().written.find("Infinite ammo native FULLCLIP flag: requested OFF, owned/applied OFF") != std::string::npos);
 
     // C) same table but for a different game build -> ignored
     Env().ini["Build|version_name"] = "2.10";
@@ -512,12 +580,14 @@ static void TestStartEndToEnd() {
     Env().ini["Offsets_CCheat_JetpackCheat|sig"] = "ffffffffffffffffffffffffffffffff";
     Start();
     CHECK(!FeatureAvailable(F_JETPACK) && FeatureAvailable(F_VEHICLE) && FeatureAvailable(F_VEHICLE_GOD));
+    CHECK(FeatureAvailable(F_INFINITE_AMMO));
 
     // E) hook refused by AML -> features that need it stay off
     Env().hookOk = false;
     Start();
     CHECK(!FeatureAvailable(F_MONEY) && !FeatureAvailable(F_GOD));
     CHECK(!FeatureAvailable(F_VEHICLE_GOD));
+    CHECK(!FeatureAvailable(F_INFINITE_AMMO));
 }
 
 static void TestSettings() {

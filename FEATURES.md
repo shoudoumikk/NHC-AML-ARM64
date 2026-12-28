@@ -13,6 +13,7 @@
 | Vehicle Invincibility | Hook `CVehicle::InflictDamage(CEntity*, eWeaponType, float, CVector)`; panggilan untuk kendaraan yang sedang ditumpangi pemain dibatalkan. Kendaraan lain dan pemain yang sedang berjalan tidak ikut terlindungi. Jalur damage yang tidak melewati fungsi ini (misalnya perubahan health langsung oleh skrip) tidak dijamin tercakup | `FindPlayerVehicle(int, bool)`, `CVehicle::InflictDamage(...)`, Hook kendaraan berhasil dipasang | ya, dengan fungsi game palsu | belum diuji |
 | Vehicle List | Daftar pilih di menu (katalog id 400-611) | - | ya | n/a |
 | Weapon Selector | `CPed::GiveWeapon(ped, id, ammo, flag)`; 39 senjata, amunisi 1-9999 (langkah -/+) | `FindPlayerPed`, `CGame::Process`, `GiveWeapon` | ya | belum diuji |
+| Infinite Ammo | Menyalakan flag cheat bawaan FULLCLIP, `CCheat::m_aCheatsActive[AMMO_CHEAT]` (indeks 80), dari game thread saat diminta lalu menjaganya tetap aktif; saat OFF hanya menghapus flag yang diaktifkan NHC, sehingga FULLCLIP yang dinyalakan pemain di luar menu tidak diubah. `CWeapon::Fire` dan `CWeapon::FireFromCar` melewati pengurangan ammo saat flag ini aktif | `CGame::Process` (Hook game thread), `CCheat::m_aCheatsActive` (simbol ekspor data) | ya, dengan array cheat palsu | belum diuji |
 | Menu sentuh (swipe/tombol, scroll, portrait/landscape, submenu, animasi) | `NHCMenu.java` dimuat dari DEX | Android API 26+, Activity | kompilasi tipe | belum diuji |
 | Settings (visibility, UI scale, theme, about) | `nhc.ini` | - | ya | belum diuji |
 
