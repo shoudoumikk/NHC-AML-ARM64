@@ -21,28 +21,45 @@ const EntryDef kEntries[E_COUNT] = {
     {"CCheat_VehicleCheat", "CCheat::VehicleCheat(int)", "_ZN6CCheat12VehicleCheatEi,_ZN6CCheat12VehicleCheatE8eModelID"},
     {"CPed_GiveWeapon", "CPed::GiveWeapon(weapon, ammo, flag)", "_ZN4CPed10GiveWeaponE11eWeaponTypejb"},
     {"CCheat_TogglePlayerInvincibility", "CCheat::TogglePlayerInvincibility()", "_ZN6CCheat25TogglePlayerInvincibilityEv"},
+    {"FindPlayerVehicle", "FindPlayerVehicle(int, bool)", "_Z17FindPlayerVehicleib"},
+    {"CVehicle_InflictDamage", "CVehicle::InflictDamage(...)", "_ZN8CVehicle13InflictDamageEP7CEntity11eWeaponTypef7CVector"},
 };
 
-const char* const kFeatureNames[F_COUNT] = {"Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector"};
+const char* const kFeatureNames[F_COUNT] = {
+    "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility"
+};
 
 std::mutex g_mutex;
 std::deque<Command> g_queue;
 CompatReport g_compat;
 Resolution g_res;
 GameApi g_api;
-bool g_available[F_COUNT] = {false, false, false, false, false};
+bool g_available[F_COUNT] = {false, false, false, false, false, false};
 std::string g_reason[F_COUNT];
 std::string g_last = "Ready.";
 
 void (*g_origProcess)() = nullptr;
+void (*g_origVehicleInflict)(void*, void*, int, float, GameVector) = nullptr;
 
 void HookProcess() {
     if (g_origProcess) g_origProcess();
     Tick();
 }
 
+void HookVehicleInflict(void* self, void* damager, int weapon, float damage, GameVector at) {
+    GameApi api;
+    bool enabled;
+    {
+        std::lock_guard<std::mutex> lk(g_mutex);
+        enabled = g_available[F_VEHICLE_GOD];
+        api = g_api;
+    }
+    if (enabled && vehicles::ShouldBlockDamage(api, self)) return;
+    if (g_origVehicleInflict) g_origVehicleInflict(self, damager, weapon, damage, at);
+}
+
 std::string Evaluate(const CompatReport& c, const Resolution& r, std::initializer_list<int> needs,
-                     bool needFrameHook) {
+                     bool needFrameHook, bool needVehicleHook) {
     if (!c.canRun()) return "Prerequisites failed: " + c.FirstProblem();
     std::string missing;
     for (int id : needs) {
@@ -53,6 +70,8 @@ std::string Evaluate(const CompatReport& c, const Resolution& r, std::initialize
     if (!missing.empty())
         return "No verified game function for: " + missing + " (see About and NHC_diagnostics.txt)";
     if (needFrameHook && !r.frameHookOk) return "Frame hook on CGame::Process() could not be installed";
+    if (needVehicleHook && !r.vehicleHookOk)
+        return "Vehicle damage hook on CVehicle::InflictDamage() could not be installed";
     return "";
 }
 
@@ -82,13 +101,15 @@ void ApplyResolution(const CompatReport& c, const Resolution& res, const GameApi
     g_api = api;
     g_queue.clear();
     player::ResetInvincibleState();
+    vehicles::SetInvincible(false);
 
     std::string r[F_COUNT];
-    r[F_MONEY]   = Evaluate(c, res, {E_FPP, E_PROCESS, E_MONEY}, true);
-    r[F_GOD]     = Evaluate(c, res, {E_PROCESS, E_INVINC}, true);
-    r[F_JETPACK] = Evaluate(c, res, {E_FPP, E_PROCESS, E_JETPACK}, true);
-    r[F_VEHICLE] = Evaluate(c, res, {E_FPP, E_PROCESS, E_VEHICLE}, true);
-    r[F_WEAPON]  = Evaluate(c, res, {E_FPP, E_PROCESS, E_GIVEWEAPON}, true);
+    r[F_MONEY]       = Evaluate(c, res, {E_FPP, E_PROCESS, E_MONEY}, true, false);
+    r[F_GOD]         = Evaluate(c, res, {E_PROCESS, E_INVINC}, true, false);
+    r[F_JETPACK]     = Evaluate(c, res, {E_FPP, E_PROCESS, E_JETPACK}, true, false);
+    r[F_VEHICLE]     = Evaluate(c, res, {E_FPP, E_PROCESS, E_VEHICLE}, true, false);
+    r[F_WEAPON]      = Evaluate(c, res, {E_FPP, E_PROCESS, E_GIVEWEAPON}, true, false);
+    r[F_VEHICLE_GOD] = Evaluate(c, res, {E_PLAYER_VEHICLE, E_VEHICLE_INFLICT}, false, true);
     for (int f = 0; f < F_COUNT; f++) {
         g_available[f] = r[f].empty();
         g_reason[f] = r[f];
@@ -118,11 +139,17 @@ void Start() {
             api.GiveWeapon = reinterpret_cast<int (*)(void*, int, unsigned, bool)>(res.entry[E_GIVEWEAPON].address);
         if (res.entry[E_INVINC].ok())
             api.TogglePlayerInvincibility = reinterpret_cast<void (*)()>(res.entry[E_INVINC].address);
+        if (res.entry[E_PLAYER_VEHICLE].ok())
+            api.FindPlayerVehicle = reinterpret_cast<void* (*)(int, bool)>(res.entry[E_PLAYER_VEHICLE].address);
 
         if (res.entry[E_PROCESS].ok())
             res.frameHookOk = plat::InstallHook(res.entry[E_PROCESS].address,
                                                 reinterpret_cast<void*>(&HookProcess),
                                                 reinterpret_cast<void**>(&g_origProcess));
+        if (res.entry[E_VEHICLE_INFLICT].ok())
+            res.vehicleHookOk = plat::InstallHook(res.entry[E_VEHICLE_INFLICT].address,
+                                                  reinterpret_cast<void*>(&HookVehicleInflict),
+                                                  reinterpret_cast<void**>(&g_origVehicleInflict));
     }
     ApplyResolution(c, res, api);
 
@@ -159,17 +186,19 @@ std::string FeatureReason(Feature f) {
 bool FeatureEnabled(Feature f) {
     if (f == F_MONEY) return player::MoneyLoop();
     if (f == F_GOD) return player::Invincible();
+    if (f == F_VEHICLE_GOD) return vehicles::Invincible();
     return false;
 }
 
 bool SetFeatureEnabled(Feature f, bool on) {
-    if (f != F_MONEY && f != F_GOD) return false;
+    if (f != F_MONEY && f != F_GOD && f != F_VEHICLE_GOD) return false;
     if (on && !FeatureAvailable(f)) {
         SetLast(std::string("NOT IMPLEMENTED: ") + FeatureReason(f));
         return false;
     }
     if (f == F_MONEY) player::SetMoneyLoop(on);
-    else player::SetInvincible(on);
+    else if (f == F_GOD) player::SetInvincible(on);
+    else vehicles::SetInvincible(on);
     if (f == F_GOD)
         SetLast(std::string("Invincibility ") + (on ? "ON" : "OFF") + " queued for game thread");
     else
@@ -258,9 +287,11 @@ std::string DiagnosticsText() {
         s += "\n";
     }
     s += std::string("Frame hook installed: ") + (res.frameHookOk ? "yes" : "no") + "\n";
+    s += std::string("Vehicle damage hook installed: ") + (res.vehicleHookOk ? "yes" : "no") + "\n";
     s += std::string("Invincibility built-in toggle: requested ") +
          (player::Invincible() ? "ON" : "OFF") + ", applied " +
          (player::InvincibleApplied() ? "ON" : "OFF") + "\n";
+    s += std::string("Vehicle invincibility: ") + (vehicles::Invincible() ? "ON" : "OFF") + "\n";
     s += "\nFeatures:\n";
     for (int f = 0; f < F_COUNT; f++) {
         s += std::string("- ") + kFeatureNames[f] + ": " + (avail[f] ? "READY (not tested in game)" : "NOT IMPLEMENTED - " + reason[f]) + "\n";

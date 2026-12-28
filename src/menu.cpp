@@ -27,7 +27,9 @@ jstring JNICALL N_About(JNIEnv* env, jclass) {
     std::string s = "NHC - NAPOLEON HORORSS-CENTER\nVersion 1.0.0\n\n";
     s += Compat().Summary();
     s += "\nFeature status:\n";
-    static const char* const names[F_COUNT] = {"Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector"};
+    static const char* const names[F_COUNT] = {
+        "Infinite Money", "Invincibility", "Jetpack", "Vehicle Spawn", "Weapon Selector", "Vehicle Invincibility"
+    };
     for (int f = 0; f < F_COUNT; f++) {
         s += std::string("- ") + names[f] + ": ";
         s += FeatureAvailable(static_cast<Feature>(f)) ? "ready (not tested in game)" : "NOT IMPLEMENTED";

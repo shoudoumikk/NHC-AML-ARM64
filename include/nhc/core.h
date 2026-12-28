@@ -8,7 +8,9 @@
 namespace nhc {
 
 // Must stay in sync with the ids used by java/com/nhc/menu/NHCMenu.java
-enum Feature { F_MONEY = 0, F_GOD = 1, F_JETPACK = 2, F_VEHICLE = 3, F_WEAPON = 4, F_COUNT = 5 };
+enum Feature {
+    F_MONEY = 0, F_GOD = 1, F_JETPACK = 2, F_VEHICLE = 3, F_WEAPON = 4, F_VEHICLE_GOD = 5, F_COUNT = 6
+};
 
 enum EntryId {
     E_FPP = 0,       // FindPlayerPed(int)
@@ -18,12 +20,15 @@ enum EntryId {
     E_VEHICLE,       // CCheat::VehicleCheat(int)
     E_GIVEWEAPON,    // CPed::GiveWeapon(...)
     E_INVINC,        // CCheat::TogglePlayerInvincibility()  (built-in cheat toggle)
+    E_PLAYER_VEHICLE,// FindPlayerVehicle(int, bool)
+    E_VEHICLE_INFLICT, // CVehicle::InflictDamage(...)       (vehicle damage hook)
     E_COUNT
 };
 
 struct Resolution {
     Resolved entry[E_COUNT];
     bool frameHookOk = false;
+    bool vehicleHookOk = false;
 };
 
 struct Command {

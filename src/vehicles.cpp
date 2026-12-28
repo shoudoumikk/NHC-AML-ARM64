@@ -1,5 +1,7 @@
 #include "nhc/features.h"
 
+#include <atomic>
+
 namespace nhc {
 
 // GTA SA vehicle model ids (400-611). Trailers, RC toys and trains are left out on purpose:
@@ -46,6 +48,18 @@ const std::vector<CatalogItem>& VehicleCatalog() {
 }
 
 namespace vehicles {
+namespace {
+std::atomic<bool> g_invincible{false};
+}
+
+void SetInvincible(bool on) { g_invincible = on; }
+bool Invincible() { return g_invincible; }
+
+bool ShouldBlockDamage(const GameApi& api, void* vehicle) {
+    if (!g_invincible || !vehicle || !api.FindPlayerVehicle) return false;
+    // -1 addresses the active player, matching the game's own FindPlayerVehicle(-1, false) calls.
+    return vehicle == api.FindPlayerVehicle(-1, false);
+}
 
 bool SpawnNow(const GameApi& api, int model, std::string& msg) {
     bool known = false;

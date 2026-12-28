@@ -27,6 +27,7 @@ public final class NHCMenu {
     static final int F_JETPACK = 2;
     static final int F_VEHICLE = 3;
     static final int F_WEAPON = 4;
+    static final int F_VEHICLE_GOD = 5;
 
     // Implemented in C++ (src/menu.cpp), registered with RegisterNatives
     static native String nAbout();
@@ -588,6 +589,7 @@ public final class NHCMenu {
     private static void pageVehicles() {
         String name = vehicles.length > 0 ? field(vehicles[selVehicle], 1) : "-";
         body.addView(actionRow("Vehicle Spawn: " + name, F_VEHICLE, act(A_SPAWN)));
+        body.addView(toggleRow("Vehicle Invincibility", "Blocks CVehicle::InflictDamage for the vehicle you are occupying", F_VEHICLE_GOD));
         body.addView(row("Vehicle List", vehicles.length + " vehicles", true, act(A_GO, "vehicles_list")));
     }
 

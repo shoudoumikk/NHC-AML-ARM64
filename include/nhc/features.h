@@ -31,6 +31,9 @@ constexpr int kMoneyIntervalSeconds = 3;
 } // namespace player
 
 namespace vehicles {
+void SetInvincible(bool on);
+bool Invincible();
+bool ShouldBlockDamage(const GameApi& api, void* vehicle);
 bool SpawnNow(const GameApi& api, int model, std::string& msg);
 }
 

@@ -130,6 +130,19 @@ static void TestResolver() {
     Env().symbols[invincSym] = 0x4321;
     r = ResolveEntry(EntryDefOf(E_INVINC), "libGame.so", Env().libBase, Env().libLength, false);
     CHECK(r.ok() && r.address == 0x4321 && r.how.find(invincSym) != std::string::npos);
+
+    // Vehicle invincibility resolves the player's current vehicle and hooks the real exported damage method.
+    Env().Reset();
+    const std::string playerVehicleSym = "_Z17FindPlayerVehicleib";
+    const std::string vehicleDamageSym = "_ZN8CVehicle13InflictDamageEP7CEntity11eWeaponTypef7CVector";
+    CHECK(std::string(EntryDefOf(E_PLAYER_VEHICLE).symbols) == playerVehicleSym);
+    CHECK(std::string(EntryDefOf(E_VEHICLE_INFLICT).symbols) == vehicleDamageSym);
+    Env().symbols[playerVehicleSym] = 0x4322;
+    Env().symbols[vehicleDamageSym] = 0x4323;
+    r = ResolveEntry(EntryDefOf(E_PLAYER_VEHICLE), "libGame.so", Env().libBase, Env().libLength, false);
+    CHECK(r.ok() && r.address == 0x4322 && r.how.find(playerVehicleSym) != std::string::npos);
+    r = ResolveEntry(EntryDefOf(E_VEHICLE_INFLICT), "libGame.so", Env().libBase, Env().libLength, false);
+    CHECK(r.ok() && r.address == 0x4323 && r.how.find(vehicleDamageSym) != std::string::npos);
 }
 
 static void TestCompat() {
@@ -203,12 +216,21 @@ static int g_moneyCalls, g_jetCalls, g_vehCalls, g_vehModel, g_giveCalls, g_give
 static int g_invincCalls;
 static bool g_gameInvincible;
 static void* g_ped = nullptr;
+static void* g_playerVehicle = nullptr;
+static int g_findVehicleCalls, g_findVehicleIndex;
+static bool g_findVehicleIncludeRemote;
 static void* FakeFindPlayerPed(int) { return g_ped; }
 static void FakeMoney() { g_moneyCalls++; }
 static void FakeJet() { g_jetCalls++; }
 static void FakeVehicle(int m) { g_vehCalls++; g_vehModel = m; }
 static int FakeGive(void* ped, int w, unsigned ammo, bool) { (void)ped; g_giveCalls++; g_giveWeapon = w; g_giveAmmo = static_cast<int>(ammo); return 0; }
 static void FakeToggleInvincibility() { g_invincCalls++; g_gameInvincible = !g_gameInvincible; }
+static void* FakeFindPlayerVehicle(int index, bool includeRemote) {
+    g_findVehicleCalls++;
+    g_findVehicleIndex = index;
+    g_findVehicleIncludeRemote = includeRemote;
+    return g_playerVehicle;
+}
 
 static GameApi FakeApi() {
     GameApi a;
@@ -218,6 +240,7 @@ static GameApi FakeApi() {
     a.VehicleCheat = FakeVehicle;
     a.GiveWeapon = FakeGive;
     a.TogglePlayerInvincibility = FakeToggleInvincibility;
+    a.FindPlayerVehicle = FakeFindPlayerVehicle;
     return a;
 }
 
@@ -225,6 +248,7 @@ static Resolution AllOk() {
     Resolution r;
     for (int i = 0; i < E_COUNT; i++) { r.entry[i].state = EntryState::Ok; r.entry[i].address = 1; }
     r.frameHookOk = true;
+    r.vehicleHookOk = true;
     return r;
 }
 
@@ -232,6 +256,9 @@ static void ResetCounters() {
     g_moneyCalls = g_jetCalls = g_vehCalls = g_vehModel = g_giveCalls = g_giveWeapon = g_giveAmmo = 0;
     g_invincCalls = 0;
     g_gameInvincible = false;
+    g_playerVehicle = nullptr;
+    g_findVehicleCalls = g_findVehicleIndex = 0;
+    g_findVehicleIncludeRemote = true;
 }
 
 static void TestFeatures() {
@@ -340,6 +367,28 @@ static void TestFeatures() {
     CHECK(SetFeatureEnabled(F_GOD, false));
     Tick();
     CHECK(g_invincCalls == 4 && !g_gameInvincible && !FeatureEnabled(F_GOD));
+
+    // Vehicle invincibility blocks CVehicle::InflictDamage only for the vehicle the player is occupying.
+    int playerCar = 0, otherCar = 0;
+    g_playerVehicle = &playerCar;
+    CHECK(!FeatureEnabled(F_VEHICLE_GOD));
+    CHECK(!vehicles::ShouldBlockDamage(FakeApi(), &playerCar));   // off
+    CHECK(SetFeatureEnabled(F_VEHICLE_GOD, true));
+    CHECK(FeatureEnabled(F_VEHICLE_GOD));
+    int queriesBefore = g_findVehicleCalls;
+    CHECK(vehicles::ShouldBlockDamage(FakeApi(), &playerCar));
+    CHECK(g_findVehicleCalls == queriesBefore + 1 && g_findVehicleIndex == -1 && !g_findVehicleIncludeRemote);
+    CHECK(!vehicles::ShouldBlockDamage(FakeApi(), &otherCar));    // another car still takes damage
+    CHECK(!vehicles::ShouldBlockDamage(FakeApi(), nullptr));
+    g_playerVehicle = nullptr;                                    // on foot / no current vehicle
+    CHECK(!vehicles::ShouldBlockDamage(FakeApi(), &otherCar));
+    g_playerVehicle = &playerCar;
+    GameApi noVehicleLookup = FakeApi();
+    noVehicleLookup.FindPlayerVehicle = nullptr;
+    CHECK(!vehicles::ShouldBlockDamage(noVehicleLookup, &playerCar));
+    CHECK(SetFeatureEnabled(F_VEHICLE_GOD, false));
+    CHECK(!FeatureEnabled(F_VEHICLE_GOD));
+    CHECK(!vehicles::ShouldBlockDamage(FakeApi(), &playerCar));
 }
 
 static void TestUnavailable() {
@@ -354,6 +403,7 @@ static void TestUnavailable() {
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_MONEY) && FeatureReason(F_MONEY).find("Frame hook") != std::string::npos);
     CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("Frame hook") != std::string::npos);
+    CHECK(FeatureAvailable(F_VEHICLE_GOD));   // it uses its own damage Hook, not the frame Hook
     CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
     Tick();
     CHECK(g_invincCalls == 0 && !g_gameInvincible);
@@ -370,6 +420,7 @@ static void TestUnavailable() {
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_WEAPON) && FeatureReason(F_WEAPON).find("GiveWeapon") != std::string::npos);
     CHECK(FeatureAvailable(F_VEHICLE));
+    CHECK(FeatureAvailable(F_VEHICLE_GOD));
 
     // A missing built-in invincibility export disables only F_GOD and names the right function.
     r = AllOk();
@@ -377,6 +428,7 @@ static void TestUnavailable() {
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_GOD) && FeatureReason(F_GOD).find("TogglePlayerInvincibility") != std::string::npos);
     CHECK(FeatureAvailable(F_MONEY) && FeatureAvailable(F_VEHICLE));
+    CHECK(FeatureAvailable(F_VEHICLE_GOD));
     CHECK(!SetFeatureEnabled(F_GOD, true) && !FeatureEnabled(F_GOD));
     Tick();
     CHECK(g_invincCalls == 0 && !g_gameInvincible);
@@ -391,6 +443,28 @@ static void TestUnavailable() {
     r.frameHookOk = true;
     ApplyResolution(RunCompatCheck(), r, FakeApi());
     CHECK(!FeatureAvailable(F_MONEY) && FeatureAvailable(F_GOD));
+    CHECK(FeatureAvailable(F_VEHICLE_GOD));
+
+    // Each dependency of vehicle invincibility is reported separately.
+    r = AllOk();
+    r.entry[E_PLAYER_VEHICLE].state = EntryState::NoSource;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_VEHICLE_GOD) && FeatureReason(F_VEHICLE_GOD).find("FindPlayerVehicle") != std::string::npos);
+    CHECK(FeatureAvailable(F_GOD) && FeatureAvailable(F_VEHICLE));
+    CHECK(!SetFeatureEnabled(F_VEHICLE_GOD, true) && !FeatureEnabled(F_VEHICLE_GOD));
+
+    r = AllOk();
+    r.entry[E_VEHICLE_INFLICT].state = EntryState::NoSource;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_VEHICLE_GOD) && FeatureReason(F_VEHICLE_GOD).find("CVehicle::InflictDamage") != std::string::npos);
+    CHECK(FeatureAvailable(F_GOD) && FeatureAvailable(F_VEHICLE));
+
+    r = AllOk();
+    r.vehicleHookOk = false;
+    ApplyResolution(RunCompatCheck(), r, FakeApi());
+    CHECK(!FeatureAvailable(F_VEHICLE_GOD) && FeatureReason(F_VEHICLE_GOD).find("Vehicle damage hook") != std::string::npos);
+    CHECK(FeatureAvailable(F_GOD) && FeatureAvailable(F_VEHICLE));
+    CHECK(!SetFeatureEnabled(F_VEHICLE_GOD, true) && !FeatureEnabled(F_VEHICLE_GOD));
 
     // failed prerequisite (wrong ABI) disables everything
     Env().host.isArm64 = false;
@@ -420,10 +494,13 @@ static void TestStartEndToEnd() {
     AddTableEntry("CCheat_VehicleCheat", 0x500);
     AddTableEntry("CPed_GiveWeapon", 0x600);
     AddTableEntry("CCheat_TogglePlayerInvincibility", 0x700);
+    AddTableEntry("FindPlayerVehicle", 0x800);
+    AddTableEntry("CVehicle_InflictDamage", 0x900);
     Start();
     for (int f = 0; f < F_COUNT; f++) CHECK(FeatureAvailable(static_cast<Feature>(f)));
-    CHECK(Env().hooksInstalled == 1);   // only CGame::Process is hooked; invincibility calls a cheat function
+    CHECK(Env().hooksInstalled == 2);   // CGame::Process (game thread) + CVehicle::InflictDamage (vehicle god)
     CHECK(Env().written.find("READY (not tested in game)") != std::string::npos);
+    CHECK(Env().written.find("Vehicle damage hook installed: yes") != std::string::npos);
 
     // C) same table but for a different game build -> ignored
     Env().ini["Build|version_name"] = "2.10";
@@ -434,12 +511,13 @@ static void TestStartEndToEnd() {
     Env().ini["Build|version_name"] = "2.11.311";
     Env().ini["Offsets_CCheat_JetpackCheat|sig"] = "ffffffffffffffffffffffffffffffff";
     Start();
-    CHECK(!FeatureAvailable(F_JETPACK) && FeatureAvailable(F_VEHICLE));
+    CHECK(!FeatureAvailable(F_JETPACK) && FeatureAvailable(F_VEHICLE) && FeatureAvailable(F_VEHICLE_GOD));
 
     // E) hook refused by AML -> features that need it stay off
     Env().hookOk = false;
     Start();
     CHECK(!FeatureAvailable(F_MONEY) && !FeatureAvailable(F_GOD));
+    CHECK(!FeatureAvailable(F_VEHICLE_GOD));
 }
 
 static void TestSettings() {
